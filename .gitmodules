@@ -1,0 +1,12 @@
+[submodule "BirriaSDR"]
+	path = BirriaSDR
+	url = https://github.com/luigifcruz/BirriaSDR.git
+[submodule "BirriaSDR-windows"]
+	path = BirriaSDR-windows
+	url = https://github.com/Tangy-Soup/BirriaSDR-windows.git
+[submodule "kepyur"]
+	path = kepyur
+	url = https://github.com/gilankpam/kepyur.git
+[submodule "win_backend/libusb"]
+	path = win_backend/libusb
+	url = https://github.com/libusb/libusb.git

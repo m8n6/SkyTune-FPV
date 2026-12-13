@@ -1,0 +1,63 @@
+# SkyTune FPV
+
+简体中文 · [English](README.md) · [项目来源与许可](NOTICE.md) · [新增接收设备](backends/xr1710g/README.md)
+
+SkyTune FPV 是一款运行在 Windows x64 上的只收型图传接收软件。它把 **MT7921AU USB 3 无线网卡**采集的原始 IQ 送进 [kepyur](https://github.com/gilankpam/kepyur) 的视频解码器，支持模拟图传自动搜台、手动调频和 HDZero 解码。桌面界面为中文。
+
+| 模式或设备 | 已实现 | 验证情况 |
+| --- | --- | --- |
+| MT7921AU | 单路 40 MS/s 采集、在线调谐、增益和接收链选择 | 实测 USB `0E8D:7961`，使用 libusbK |
+| 模拟图传 | 自动搜台、PAL / NTSC 识别、行同步和色锁显示 | 实机收到 PAL 彩色画面，PAL 和 NTSC 通过合成测试 |
+| HDZero | 手动选台，自动判断宽带和窄带 | 合成 720p60、540p60 回放通过，真实图传待测 |
+| 本地文件 | 回放交错 CS16 IQ、生成测试图 | 无需网卡 |
+| XR1710G | 已预留接收后端入口 | 计划支持，尚未实现网络接收和硬件接入 |
+
+## 项目来自哪里
+
+| 环节 | 上游贡献 |
+| --- | --- |
+| 模拟视频 | [gilankpam/kepyur](https://github.com/gilankpam/kepyur) 提供 FM 解调、PAL / NTSC 解码、频谱分析和频道表。上游还注明 [fpvDROID](https://github.com/Auburn/fpvDROID) 贡献了弱信号处理与梳状滤波改进。 |
+| HDZero | 使用 [kepyur 的 HDZero 解码目录](https://github.com/gilankpam/kepyur/tree/43406cd0b550ceedfdcd2fff69f796376791c98a/native/dsp/hdz)。本项目固定的版本从 [Auburn/fpvDROID](https://github.com/Auburn/fpvDROID/tree/565a8b6/native/dsp/hdz) 的 `565a8b6` 同步了该实现，其前身为 kepyur-hd。图像处理还要感谢 [Play RX](https://github.com/scerstt/PlayRX)。 |
+| MT7921AU 原始 IQ | 上游是 [luigifcruz/BirriaSDR](https://github.com/luigifcruz/BirriaSDR)。Windows 版本基于 [Tangy-Soup/BirriaSDR-windows](https://github.com/Tangy-Soup/BirriaSDR-windows) 和 [libusb](https://github.com/libusb/libusb)，其中 Windows 平台适配还使用了 [ot0tot](https://github.com/ot0tot/BirriaSDR) 的工作。构建时在临时副本中移植主线 [PR #20 的 DMA 分帧修复](https://github.com/luigifcruz/BirriaSDR/pull/20)。 |
+| 研究参考 | [MtkWifiRev/Mtk79ICAP](https://github.com/MtkWifiRev/Mtk79ICAP) 展示了另一种 MT79 采集方案。当前 Windows 程序走 BirriaSDR，无需安装 Mtk79ICAP。 |
+
+**SkyTune 做的工作**包括 Windows 原生界面、[统一 IQ 输入接口](backends/iq_source.h)、[MT7921 接入](backends/mt7921/source.cpp)、[接收与搜台流程](win_rx/receiver.cpp)、[模拟视频候选评分](win_rx/analog_scan.cpp)以及离线回归测试。具体提交版本、版权及许可见 [NOTICE.md](NOTICE.md)。
+
+## 在 Windows 上编译
+
+准备 Git、64 位 Python 3.10 或更新版本、Visual Studio 2022 的 C++ x64 工具及 Windows SDK、包含 `clang-cl` 的 LLVM、CMake 3.22 或更新版本和 Ninja。前端已用 clang-cl 19 编译通过。工具未加入 PATH 时，可将 `LLVM_BIN`、`NINJA_BIN` 指向对应目录，将 `VC_VARS64` 指向 `vcvars64.bat`。
+
+```powershell
+git clone https://github.com/m8n6/SkyTune-FPV.git
+Set-Location SkyTune-FPV
+git submodule update --init --depth 1
+.\win_backend\build.cmd
+.\win_rx\build.cmd
+.\build\win\SkyTune-FPV.exe
+```
+
+GitHub 的源码 ZIP 不含子模块内容，请用 Git 检出固定版本。第一条构建脚本会生成并离线验证两个 DLL。运行时请将 `SkyTune-FPV.exe`、`birriasdr.dll` 和 `libusb-1.0.dll` 放在同一个可写目录。`build/win/mock` 中的 DLL 仅供测试。
+
+## 第一次接收
+
+1. **先试播。** 点「离线试播」，可选 PAL、NTSC 或两种 HDZero 合成画面。单独打开程序不会启动网卡采集。
+2. **确认 USB 接口。** 实测网卡以 USB 3 SuperSpeed 连接，唯一接口使用 libusbK 3.1.0.0。不同网卡的接口号可能不同。更换 Wi-Fi 接口驱动会影响该接口的正常联网功能。采集时会向网卡 RAM 加载临时程序。请勿修改其他网卡的驱动。
+3. **自动搜台。** 选择「模拟图传」，点「自动搜台」或按 **S**。程序先比较去直流功率和频谱，再对候选频点检查行场同步，并在选中的接收中心复核视频。色锁会提高评分，黑白视频也能通过。只有强载波而缺少视频同步时不会出图。
+4. **手动选台。** 模拟模式点「手动接收」，HDZero 模式点「开始 USB 接收」。空格启停，Esc 可停止搜台或接收。模拟模式默认 A1、5865 MHz、链 0、增益 5/7。出现过载提示时可试 4/4，信号弱时可试 5/14，停止后可以切换接收链。
+
+**一次短测结果。** Windows 原型从 5740 MHz 开始扫描，遍历 66 个接收中心后选中 5866 MHz，锁定 PAL 彩色。观测时行同步为 97.75%，每秒约 49.5 次画面更新，未报告源断流或队列丢块。手动调到 5865 MHz 也能锁色。宽带信号可以覆盖多个相邻频道，仅凭搜到的接收中心无法确定发射端的频道开关位置。以上数据来自拆分设备接口前的原型。
+
+## 离线验证与扩展
+
+```powershell
+ctest --test-dir build/win --output-on-failure
+.\tests\offline.ps1
+```
+
+离线脚本在本机生成样本，检查视频解码、模拟设备断流恢复、自动选台、取消及纯噪声场景。每次运行约需 400 MB 磁盘空间。手动录制一秒 IQ 约占 160 MB，格式为 40 MS/s、小端有符号 16 位 I、Q 交错。IQ、视频、日志和测试生成物均排除在 Git 之外。
+
+[XR1710G 接入说明](backends/xr1710g/README.md)列出了数据格式、启动顺序、速率转换和丢样统计的约定。目前选择该后端会明确返回未支持。
+
+## 许可
+
+桌面程序采用 [GNU GPL v2](LICENSE)。子模块保留各自的许可与版权声明。本项目为独立开发，与上游项目和硬件厂商没有官方隶属关系。请仅接收获授权的信号。

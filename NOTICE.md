@@ -1,0 +1,43 @@
+# Credits and licenses / 项目来源与许可
+
+本项目在 Windows 上将 kepyur 的模拟图传与 HDZero 解码器接到 BirriaSDR 的 MT7921AU 接收库。桌面接收程序采用 [GPL v2](LICENSE)。四个 Git 子模块保留各自的许可和版权声明。下文列出具体版本、使用方式和上游贡献。
+
+The Windows application connects kepyur's video decoders to an MT7921AU receiver. The desktop application is distributed under the [GNU GPL v2](LICENSE). Each Git submodule retains its own license and copyright notices. This is an independent integration.
+
+## Video decoding / 视频解码
+
+- [gilankpam/kepyur at 43406cd](https://github.com/gilankpam/kepyur/tree/43406cd0b550ceedfdcd2fff69f796376791c98a/native/dsp) provides the PAL and NTSC analog decoder, spectrum helpers, channel table and HDZero decoder compiled into the application. The offline demos use its `native/tests/decoder_tests.cpp` and `native/tools/hdz_tx.h` to generate synthetic inputs. See the [GPL v2 license](https://github.com/gilankpam/kepyur/blob/43406cd0b550ceedfdcd2fff69f796376791c98a/LICENSE) and [third-party notices](https://github.com/gilankpam/kepyur/blob/43406cd0b550ceedfdcd2fff69f796376791c98a/THIRD_PARTY_NOTICES.md).
+- [Kepyur's HDZero notes](https://github.com/gilankpam/kepyur/blob/43406cd0b550ceedfdcd2fff69f796376791c98a/native/dsp/hdz/README.md#L10-L16) trace the decoder in this revision to [Auburn/fpvDROID at 565a8b6](https://github.com/Auburn/fpvDROID/tree/565a8b6/native/dsp), a fork of kepyur. [Kepyur also credits](https://github.com/gilankpam/kepyur/blob/43406cd0b550ceedfdcd2fff69f796376791c98a/README.md#L93-L95) fpvDROID for analog weak-signal work and comb filtering, and [Play RX](https://github.com/scerstt/PlayRX) for picture processing.
+
+## MT7921AU and USB / 网卡与 USB 采集
+
+- [Tangy-Soup/BirriaSDR-windows at c138fb8](https://github.com/Tangy-Soup/BirriaSDR-windows/tree/c138fb82c30f2a9126635fa80e015c152da7ab88) supplies the native Windows capture library and RAM-resident device program. Its [NOTICE](https://github.com/Tangy-Soup/BirriaSDR-windows/blob/c138fb82c30f2a9126635fa80e015c152da7ab88/NOTICE) credits the [ot0tot Windows port](https://github.com/ot0tot/BirriaSDR/tree/35439a9) and documents the [BSD-3-Clause-Clear notices](https://github.com/Tangy-Soup/BirriaSDR-windows/blob/c138fb82c30f2a9126635fa80e015c152da7ab88/LICENSES/BSD-3-Clause-Clear.txt) for the mt76-derived USB transport and boot code.
+- [luigifcruz/BirriaSDR at 3b22772](https://github.com/luigifcruz/BirriaSDR/tree/3b227724d7a8ea9f447248b45ce8c586f818ed5f) is the upstream project. Our [build script](win_backend/build.py) adapts its [checksum routine](https://github.com/luigifcruz/BirriaSDR/blob/3b227724d7a8ea9f447248b45ce8c586f818ed5f/tools/rebuild_firmware.py) and backports the [DMA framing fix](https://github.com/luigifcruz/BirriaSDR/pull/20) and corresponding [frame parser](https://github.com/luigifcruz/BirriaSDR/blob/3b227724d7a8ea9f447248b45ce8c586f818ed5f/src/chips/mt7921_frame.c) into a local build copy of the Windows fork. The MIT notice is reproduced below.
+- [libusb at 87a5563](https://github.com/libusb/libusb/tree/87a55632db62c9bdc58cd31d3ccfa673f1bb017f) supplies the separate `libusb-1.0.dll` under [LGPL-2.1-or-later](https://github.com/libusb/libusb/blob/87a55632db62c9bdc58cd31d3ccfa673f1bb017f/COPYING).
+- [MtkWifiRev/Mtk79ICAP](https://github.com/MtkWifiRev/Mtk79ICAP) is a research reference. The [Windows fork's acknowledgments](https://github.com/Tangy-Soup/BirriaSDR-windows/blob/c138fb82c30f2a9126635fa80e015c152da7ab88/README.md#L733-L743) describe its contribution to understanding MT7921 capture settings. The application uses BirriaSDR at runtime.
+
+## BirriaSDR MIT notice
+
+```text
+MIT License
+
+Copyright (c) 2026 Luigi C.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

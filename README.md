@@ -1,0 +1,63 @@
+# SkyTune FPV
+
+**[简体中文](README.zh-CN.md)** · English · [Credits and licenses](NOTICE.md) · [Adding a receiver](backends/xr1710g/README.md)
+
+A receive-only Windows x64 application for analog FPV and HDZero. SkyTune connects an **MT7921AU USB 3** Wi-Fi adapter to the video decoders in [kepyur](https://github.com/gilankpam/kepyur). It can find a PAL or NTSC signal, verify video sync and start playback. The desktop controls are currently in Chinese.
+
+| Input or mode | What works | Validation |
+| --- | --- | --- |
+| MT7921AU | One receive chain at 40 MS/s, live tuning, gain controls | Tested on USB `0E8D:7961` with libusbK |
+| Analog | Channel scan, manual tuning, sync and color indicators | Live PAL color video and generated PAL / NTSC tests |
+| HDZero | Manual tuning and automatic wide / narrow band detection | Synthetic 720p60 and 540p60 playback. Live video remains unverified |
+| Local files | Replay interleaved CS16 IQ, generate test patterns | Works without a radio |
+| XR1710G | Reserved backend entry point | Planned. No network client or hardware support yet |
+
+## Where the code comes from
+
+| Layer | Upstream and contribution |
+| --- | --- |
+| Analog video | [gilankpam/kepyur](https://github.com/gilankpam/kepyur) provides FM demodulation, PAL / NTSC decoding, spectrum helpers and channel tables. Its upstream notes credit [fpvDROID](https://github.com/Auburn/fpvDROID) for weak-signal and comb-filter improvements. |
+| HDZero | We build [kepyur's HDZero DSP](https://github.com/gilankpam/kepyur/tree/43406cd0b550ceedfdcd2fff69f796376791c98a/native/dsp/hdz). That revision imports [Auburn/fpvDROID](https://github.com/Auburn/fpvDROID/tree/565a8b6/native/dsp/hdz) at `565a8b6`, descended from kepyur-hd. Kepyur also credits [Play RX](https://github.com/scerstt/PlayRX) for picture processing. |
+| MT7921AU capture | [luigifcruz/BirriaSDR](https://github.com/luigifcruz/BirriaSDR) is the upstream SDR project. We build [Tangy-Soup/BirriaSDR-windows](https://github.com/Tangy-Soup/BirriaSDR-windows), which credits [ot0tot](https://github.com/ot0tot/BirriaSDR), with [libusb](https://github.com/libusb/libusb). Our build backports the [DMA framing fix in PR #20](https://github.com/luigifcruz/BirriaSDR/pull/20) into a staging copy. |
+| Research reference | [MtkWifiRev/Mtk79ICAP](https://github.com/MtkWifiRev/Mtk79ICAP) documents a separate MT79 capture approach. SkyTune runs through BirriaSDR and does not require Mtk79ICAP. |
+
+**SkyTune's contribution** is the native Windows UI, a common [IQ source interface](backends/iq_source.h), the [MT7921 adapter](backends/mt7921/source.cpp), [receiver and scan control](win_rx/receiver.cpp), [analog signal ranking](win_rx/analog_scan.cpp) and offline regression tests. See [NOTICE.md](NOTICE.md) for exact revisions and attribution.
+
+## Build on Windows
+
+Install Git, Python 3.10+ x64, Visual Studio 2022 with the C++ x64 tools and Windows SDK, LLVM with `clang-cl`, CMake 3.22+ and Ninja. The tested frontend compiler was clang-cl 19. If necessary, set `LLVM_BIN` and `NINJA_BIN` to their binary directories and `VC_VARS64` to the path of `vcvars64.bat`.
+
+```powershell
+git clone https://github.com/m8n6/SkyTune-FPV.git
+Set-Location SkyTune-FPV
+git submodule update --init --depth 1
+.\win_backend\build.cmd
+.\win_rx\build.cmd
+.\build\win\SkyTune-FPV.exe
+```
+
+Use Git to obtain the pinned dependencies. GitHub's source ZIP omits submodule contents. The first script builds and tests both DLLs offline. Keep `SkyTune-FPV.exe`, `birriasdr.dll` and `libusb-1.0.dll` together in a writable folder. The DLL under `build/win/mock` is only for tests.
+
+## Receive video
+
+1. **Try it offline.** Choose **离线试播** for generated PAL, NTSC or HDZero patterns. Opening the app does not start capture.
+2. **Check the USB interface.** The tested adapter used USB 3 SuperSpeed and libusbK 3.1.0.0 on its only interface. Interface numbers vary. Rebinding a Wi-Fi interface takes it out of normal network service. Capture loads a temporary program into device RAM. Do not change the driver of an unrelated adapter.
+3. **Find analog video.** Choose **模拟图传**, then **自动搜台** or press **S**. The scan estimates power after removing DC, ranks candidate frequencies, checks horizontal and field sync, then confirms the selected center before playback. Color lock improves the score. Monochrome video is accepted. A strong carrier alone cannot pass.
+4. **Tune manually.** Choose **手动接收** for analog or **开始 USB 接收** for HDZero. Space starts or stops reception. Esc stops an active scan or stream. The analog default is A1, 5865 MHz, chain 0 and gain 5/7. Try 4/4 if the input clips, or 5/14 for a weak signal. Select another chain while stopped.
+
+**Bench result.** A short PAL test starting at 5740 MHz surveyed 66 centers and selected 5866 MHz. The observation showed 97.75% horizontal sync and about 49.5 displayed field updates per second, with no reported source or queue gaps. Manual reception at 5865 MHz also locked color. Adjacent centers can receive the same wideband signal. The selected center does not uniquely identify the transmitter's channel. These observations are from the Windows prototype before the source-interface refactor.
+
+## Test and extend
+
+```powershell
+ctest --test-dir build/win --output-on-failure
+.\tests\offline.ps1
+```
+
+The offline suite generates local test data, verifies both video paths and exercises the mock receiver with a discontinuity, automatic tuning, cancellation and noise. It needs roughly 400 MB of temporary disk space per run. A manual one-second IQ recording is 160 MB at 40 MS/s, little-endian signed 16-bit I then Q. Captures, video, logs and generated test data stay out of Git.
+
+The [XR1710G integration notes](backends/xr1710g/README.md) cover the transport boundary, stream ordering, rate conversion and loss accounting. The factory explicitly rejects the unfinished backend.
+
+## License
+
+The desktop application is distributed under [GNU GPL v2](LICENSE). Submodules retain their own licenses and notices. This independent project is unaffiliated with the upstream projects and hardware vendors. Use it only for signals you are authorized to receive.
