@@ -2,7 +2,20 @@
 
 **[简体中文](README.zh-CN.md)** · English · [Credits and licenses](NOTICE.md) · [Adding a receiver](backends/xr1710g/README.md)
 
-A receive-only Windows x64 application for analog FPV and HDZero. SkyTune connects an **MT7921AU USB 3** Wi-Fi adapter to the video decoders in [kepyur](https://github.com/gilankpam/kepyur). It can find a PAL or NTSC signal, verify video sync and start playback. The desktop controls are currently in Chinese.
+SkyTune FPV receives video on two platforms. **Windows x64** uses an MT7921AU USB 3 adapter for analog video and HDZero decoding. **[SkyTune RK](rk_rx/README.md)** is a Linux Qt window for analog video over MT7921 PCIe. Both use the [Kepyur](https://github.com/gilankpam/kepyur) decoder and have Chinese controls.
+
+| Platform | Receiver | Start here |
+| --- | --- | --- |
+| Windows x64 | MT7921AU USB 3 | [Build the Windows app](#build-on-windows) |
+| Linux arm64 on RK3576 | M.2 PCIe `14c3:7961`, sticker reads MT7921A-K | [Build and test the RK window](rk_rx/README.md) |
+
+## SkyTune RK on PCIe
+
+With the USB adapter unplugged, one RK3576 setup showed live PAL color at 5865 MHz in two sessions lasting 202.84 and 84.09 seconds. The window took about 49.75 and 49.80 fields per second. The [bench report](https://github.com/m8n6/mt7921e-sdr/blob/dfe8fb0db2cffa39d4f432c7002d091f7ff58e42/docs/RESULTS.md) explains sample counts and skipped display fields. The label is unverified beyond the observed sticker.
+
+The RK window uses the separate [mt7921e-sdr receiver](https://github.com/m8n6/mt7921e-sdr/tree/dfe8fb0db2cffa39d4f432c7002d091f7ff58e42). The new public packaging was built and tested offline. The hardware measurements used the lab build. The RK target is fixed to analog video on this channel. HDZero, scanning and the gain controls below are Windows features.
+
+## Windows receiver
 
 | Input or mode | What works | Validation |
 | --- | --- | --- |
@@ -38,7 +51,7 @@ git submodule update --init --depth 1
 
 Use Git to obtain the pinned dependencies. GitHub's source ZIP omits submodule contents. The first script builds and tests both DLLs offline. Keep `SkyTune-FPV.exe`, `birriasdr.dll` and `libusb-1.0.dll` together in a writable folder. The DLL under `build/win/mock` is only for tests.
 
-## Receive video
+## Receive video on Windows
 
 1. **Try it offline.** Choose **离线试播** for generated PAL, NTSC or HDZero patterns. Opening the app does not start capture.
 2. **Check the USB interface.** The tested adapter used USB 3 SuperSpeed and libusbK 3.1.0.0 on its only interface. Interface numbers vary. Rebinding a Wi-Fi interface takes it out of normal network service. Capture loads a temporary program into device RAM. Do not change the driver of an unrelated adapter.

@@ -10,6 +10,7 @@
 !*.ps1
 !*.md
 !CMakeLists.txt
+!/rk_rx/skytune-pcie.desktop.in
 !/.gitignore
 !/.gitattributes
 !/.gitmodules
@@ -29,6 +30,9 @@ __pycache__/
 .vs/
 .vscode/
 .idea/
+*.qi14
+*.ko
+*.pda
 *.cs16
 *.ci16
 *.cf32

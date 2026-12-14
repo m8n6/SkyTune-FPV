@@ -2,7 +2,20 @@
 
 简体中文 · [English](README.md) · [项目来源与许可](NOTICE.md) · [新增接收设备](backends/xr1710g/README.md)
 
-SkyTune FPV 是一款运行在 Windows x64 上的只收型图传接收软件。它把 **MT7921AU USB 3 无线网卡**采集的原始 IQ 送进 [kepyur](https://github.com/gilankpam/kepyur) 的视频解码器，支持模拟图传自动搜台、手动调频和 HDZero 解码。桌面界面为中文。
+SkyTune FPV 提供两套中文桌面接收程序。**Windows x64 版**通过 MT7921AU USB 3 网卡接收模拟图传、解码 HDZero。**[SkyTune RK](rk_rx/README.zh-CN.md)** 在 Linux 桌面上通过 MT7921 PCIe 网卡显示模拟图传。两端均使用 [Kepyur](https://github.com/gilankpam/kepyur) 的视频解码器。
+
+| 平台 | 网卡 | 使用入口 |
+| --- | --- | --- |
+| Windows x64 | MT7921AU USB 3 | [编译 Windows 版](#在-windows-上编译) |
+| RK3576，Linux arm64 | M.2 PCIe `14c3:7961`，贴纸写着 MT7921A-K | [编译和测试 RK 窗口](rk_rx/README.zh-CN.md) |
+
+## SkyTune RK 的 PCIe 实测
+
+拔掉 USB 网卡后，在一台 RK3576 上连续显示过 5865 MHz 的实时 PAL 彩色画面，两次手动停止前分别接收 202.84 秒和 84.09 秒，窗口平均每秒取出 49.75 和 49.80 场。[实测记录](https://github.com/m8n6/mt7921e-sdr/blob/dfe8fb0db2cffa39d4f432c7002d091f7ff58e42/docs/RESULTS.md) 列出了采样数和窗口跳过的场数。仅记录贴纸与系统识别信息，未验证卡的来源或是否翻新。
+
+RK 窗口对接独立的 [mt7921e-sdr 采集端](https://github.com/m8n6/mt7921e-sdr/tree/dfe8fb0db2cffa39d4f432c7002d091f7ff58e42)。上述实收使用实验版，重新整理的公开版本已在 RK 上编译并完成离线测试。RK 版目前固定在这个模拟频道，下面的 HDZero、自动搜台和增益控制属于 Windows 版。
+
+## Windows 版功能
 
 | 模式或设备 | 已实现 | 验证情况 |
 | --- | --- | --- |
@@ -38,7 +51,7 @@ git submodule update --init --depth 1
 
 GitHub 的源码 ZIP 不含子模块内容，请用 Git 检出固定版本。第一条构建脚本会生成并离线验证两个 DLL。运行时请将 `SkyTune-FPV.exe`、`birriasdr.dll` 和 `libusb-1.0.dll` 放在同一个可写目录。`build/win/mock` 中的 DLL 仅供测试。
 
-## 第一次接收
+## Windows 版第一次接收
 
 1. **先试播。** 点「离线试播」，可选 PAL、NTSC 或两种 HDZero 合成画面。单独打开程序不会启动网卡采集。
 2. **确认 USB 接口。** 实测网卡以 USB 3 SuperSpeed 连接，唯一接口使用 libusbK 3.1.0.0。不同网卡的接口号可能不同。更换 Wi-Fi 接口驱动会影响该接口的正常联网功能。采集时会向网卡 RAM 加载临时程序。请勿修改其他网卡的驱动。

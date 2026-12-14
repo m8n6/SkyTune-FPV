@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SkyTune RK (PCIe)
+Name[zh_CN]=SkyTune RK 模拟接收 (PCIe)
+Comment=Receive analog video with the paired MT7921 PCIe service
+Comment[zh_CN]=通过已配对的 MT7921 PCIe 服务接收模拟图传
+Exec="@CMAKE_INSTALL_PREFIX@/bin/skytune-rk"
+Icon=video-display
+Terminal=false
+Categories=AudioVideo;Video;
+StartupNotify=true
