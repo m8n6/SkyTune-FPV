@@ -23,16 +23,19 @@ struct Config {
 struct Picture {
     std::vector<uint32_t> bgra;
     int w = 0, h = 0;
+    bool widescreen = false;
 };
 struct State {
     std::wstring phase = L"等待输入", detail, format, capture;
     bool locked = false, error = false;
     bool scanning = false, colour = false, found = false;
-    bool noSignal = false;
+    bool noSignal = false, selectedMirror = false;
     double clipped = 0;
     unsigned scanIndex = 0, scanTotal = 0, tunedMHz = 0;
+    unsigned toneMHz = 0; // Unverified narrow peak only. Never used for tuning.
     double ac = -120, dc = -120, syncSnr = 0, bestLine = 0;
     uint64_t frames = 0, samples = 0, consumed = 0, gaps = 0, overflow = 0, dropped = 0;
+    uint64_t droppedBeforePicture = 0;
     double evm = 0, ppm = 0, carrier = 0, line = 0, level = -120, peak = -120;
     unsigned long long blanks = 0;
     std::shared_ptr<const Picture> picture;

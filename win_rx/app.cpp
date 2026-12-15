@@ -51,7 +51,8 @@ struct Canvas {
         SelectObject(dc,prev);DeleteObject(font);
     }
     void video(const Picture &p,int x,int y,int w,int h) {
-        int dw=std::min(w,h*p.w/p.h),dh=std::min(h,w*p.h/p.w);
+        const int aw=p.widescreen?16:p.w, ah=p.widescreen?9:p.h;
+        int dw=std::min(w,h*aw/ah),dh=std::min(h,w*ah/aw);
         x+=(w-dw)/2; y+=(h-dh)/2;
         BITMAPINFO bi{}; bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth=p.w;
         bi.bmiHeader.biHeight=-p.h;bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;
@@ -75,7 +76,10 @@ struct Window {
     uint64_t tick=0, pastIQ=0, pastFrames=0, lastPicture=0, shownFrames=0;
     double fps=0, rate=0;
     S backend=check_backend();
-    Window() { cfg.hdz=false; cfg.mhz=5865; cfg.gain=1; cfg.chain=0; }
+    Window() {
+        cfg.hdz=false; cfg.mhz=5865; cfg.gain=1; cfg.chain=0;
+        other.gain=2; // HDZero, short-range bench: start at 4/4 to avoid clipping.
+    }
     int hit(POINT p) const {for(auto &h:hits) if(PtInRect(&h.r,p)) return h.id; return 0;}
     void button(int id,S s,int x,int y,int w,int h,bool sel=false,bool enabled=true,int big=0,int size=15) {
         C fill=sel?teal:control,fg=sel?turquoise:ink;
@@ -105,6 +109,7 @@ struct Window {
         // Commit at most once, including a completion between the last paint and Stop.
         if(s.found && !s.scanning && s.tunedMHz) {
             current.mhz=cfg.mhz=s.tunedMHz;
+            if(current.hdz) current.mirror=cfg.mirror=s.selectedMirror;
             cfg.offsetKHz=0;
             channelAt(cfg.mhz,band,channel);
             followScan=false;
@@ -141,7 +146,7 @@ struct Window {
             }
             break;
         case CHAIN: cfg.chain^=1;break;
-        case GAIN: cfg.gain=(cfg.gain+1)%(cfg.hdz?4:5);break;
+        case GAIN: cfg.gain=(cfg.gain+1)%5;break;
         case MIRROR: cfg.mirror=!cfg.mirror;break;
         case PD: cfg.suppress=!cfg.suppress;break;
         case MINUS: case PLUS: {
@@ -153,7 +158,7 @@ struct Window {
             cfg.offsetKHz=std::clamp(cfg.offsetKHz+(id==OFFPLUS?100:-100),-4000,4000);break;
         case ZERO: cfg.offsetKHz=0;break;
         case SCAN:
-            if(!cfg.hdz) {auto d=cfg; d.scan=true; d.offsetKHz=0; start(d);}
+            {auto d=cfg; d.scan=true; d.offsetKHz=0; start(d);}
             break;
         case LIVE:start(cfg);break;
         case REPLAY: {
@@ -185,7 +190,7 @@ struct Window {
 
     void scanPanel(const State& s) {
         const int x=214,width=428;
-        c.label(L"正在搜索模拟图传",64,195,728,35,18,dim,500,DT_CENTER);
+        c.label(current.hdz?L"正在搜索 HDZero":L"正在搜索模拟图传",64,195,728,35,18,dim,500,DT_CENTER);
         const S freq=s.tunedMHz?std::to_wstring(s.tunedMHz)+L" MHz":L"—";
         c.label(freq,64,235,728,78,52,ink,600,DT_CENTER,L"Segoe UI");
         c.box(x,331,width,7,edge,4);
@@ -195,8 +200,8 @@ struct Window {
         }
         c.label(L"频点   "+std::to_wstring(s.scanIndex)+L" / "+std::to_wstring(s.scanTotal),
                 x,350,200,30,16,turquoise,600);
-        c.label(s.scanIndex<s.scanTotal?L"频谱初筛":L"最佳行同步   "+number(s.bestLine,1)+L"%",x+200,350,width-200,30,16,ink,500,DT_RIGHT);
-        c.label(s.detail.empty()?L"正在检查 PAL / NTSC 行同步":s.detail,52,399,752,30,15,dim,400,DT_CENTER);
+        c.label(current.hdz?L"验证 HDZero 视频帧":s.scanIndex<s.scanTotal?L"频谱初筛":L"最佳行同步   "+number(s.bestLine,1)+L"%",x+200,350,width-200,30,16,ink,500,DT_RIGHT);
+        c.label(s.detail.empty()?L"正在准备接收设备":s.detail,52,399,752,30,15,dim,400,DT_CENTER);
     }
     void render(const State *preview=nullptr) {
         const bool busy=preview || rx.running();
@@ -252,11 +257,11 @@ struct Window {
                     c.box(368+i*8,237-h[i]/2,4,h[i],busy?turquoise:faint,2);
                 }
                 const bool waiting=busy && !mode.hdz && mode.source==Source::Live && s.samples && !s.error;
-                S title=s.error?s.phase:missed?L"未找到稳定的模拟视频":waiting?L"尚未锁定行同步":
+                S title=s.error?s.phase:missed?(mode.hdz?L"未找到稳定的 HDZero 视频":L"未找到稳定的模拟视频"):waiting?L"尚未锁定行同步":
                         busy?(s.samples?L"正在搜索视频同步":s.phase):L"准备接收视频";
                 S hint=missed?L"检查图传电源和天线，尝试切换接收链或选用弱信号增益":
                        waiting?L"检查发射频率，或停止接收后重新搜台":
-                       s.error||busy?s.detail:mode.hdz?L"选择右侧频道开始接收，或直接试播合成 IQ":
+                       s.error||busy?s.detail:mode.hdz?L"点击“自动搜台”查找 HDZero，已知频道可手动接收":
                        L"点击“自动搜台”查找模拟视频，已知频率可手动接收";
                 c.label(title,64,287,728,43,25,ink,600,DT_CENTER);
                 c.label(hint,52,335,752,31,16,s.error?red:dim,400,DT_CENTER);
@@ -282,8 +287,10 @@ struct Window {
         for(int x:{220,423,622}) c.box(x,642,1,73,edge);
         meter(L"IQ 输入",busy&&rate>0?number(rate,2):L"—",L"MS/s  ·  目标 40",45,164,busy&&rate>0&&rate<38?yellow:ink);
         if(mode.hdz) {
-            meter(L"输入电平",s.consumed?number(s.level):L"—",L"dBFS  ·  峰值 "+(s.consumed?number(s.peak):S(L"—")),243,168,
-                  s.peak>=-.1?yellow:ink);
+            const bool hot=s.consumed && s.clipped>.02;
+            meter(hot?L"接近过载 · 请降增益":L"输入电平",s.consumed?number(s.level):L"—",
+                  hot?L"dBFS  ·  近满幅 "+number(s.clipped*100,1)+L"%":L"dBFS  ·  峰值 "+(s.consumed?number(s.peak):S(L"—")),243,168,
+                  hot || s.peak>=-.1?yellow:ink);
             meter(L"星座误差",s.picture?number(s.evm):L"—",L"dB  ·  "+number(s.ppm,1)+L" ppm",446,160,locked?turquoise:ink);
         } else {
             const bool data=(busy || retain || missed) && (s.consumed || s.scanIndex);
@@ -324,19 +331,19 @@ struct Window {
         button(MIRROR,cfg.mirror?L"IQ 镜像   开":L"IQ 镜像   关",872,459,138,35,cfg.mirror,edit,0,14);
         button(PD,cfg.suppress?L"抗消隐   开":L"抗消隐   关",1018,459,138,35,cfg.suppress,edit,0,14);
         c.box(872,511,284,1,edge);
-        if(!busy && !cfg.hdz) {
+        if(!busy) {
             button(SCAN,L"自动搜台",872,528,138,48,false,edit,1,17);
             button(LIVE,L"手动接收",1018,528,138,48,false,edit,0,16);
         } else {
-            button(LIVE,busy?(stopping?L"停止中…":scanning?L"停止搜台":mode.source==Source::Live?L"停止接收":L"停止播放"):L"开始 USB 接收",
-                   872,528,284,48,false,!stopping&&!closing,busy?2:1,17);
+            button(LIVE,stopping?L"停止中…":scanning?L"停止搜台":mode.source==Source::Live?L"停止接收":L"停止播放",
+                   872,528,284,48,false,!stopping&&!closing,2,17);
         }
         button(RECORD,L"录 1 秒 IQ",872,586,138,39,false,busy && current.source==Source::Live &&
                s.samples && !stopping && !s.scanning && (!current.scan || s.found));
         button(REPLAY,L"打开 IQ 文件",1018,586,138,39,false,edit);
         button(DEMO,L"离线试播    /    四种信号",872,635,284,38,false,edit,0,14);
         c.label(!s.capture.empty()?s.capture:scanning?L"空格或 Esc 停止搜台":busy?L"停止后可切换频道及接收参数":
-                cfg.hdz?L"空格启停   ·   数字键 1–8 选台":L"S 搜台   ·   空格手动接收   ·   1–8 选台",864,680,300,45,14,
+                L"S 搜台   ·   空格手动接收   ·   1–8 选台",864,680,300,45,14,
                 s.capture.empty()?dim:turquoise,400,DT_CENTER);
     }
 
@@ -414,6 +421,19 @@ int WINAPI wWinMain(HINSTANCE app,HINSTANCE,PWSTR,int cmd) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     Window w;
     int argc=0;auto args=CommandLineToArgvW(GetCommandLineW(),&argc);
+    // Preselect a channel for a desktop shortcut. Opening a shortcut must
+    // never acquire the device or start scanning on its own.
+    if(args && (argc==2 || argc==3) && S(args[1])==L"--hdz") {
+        w.action(DIGITAL);
+        if(argc==3) {
+            const S ch=args[2];
+            if(ch.size()!=2 || w.order.find(ch[0])==S::npos || ch[1]<L'1' || ch[1]>L'8') {
+                LocalFree(args); return 1;
+            }
+            w.action(BAND+int(w.order.find(ch[0])));
+            w.action(CH+int(ch[1]-L'1'));
+        }
+    }
     if(args && argc==4 && S(args[1])==L"--preview") {
         S name=args[2];fs::path file=args[3];LocalFree(args);
         if(name==L"scan") {

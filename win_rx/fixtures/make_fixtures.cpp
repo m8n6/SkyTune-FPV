@@ -94,14 +94,16 @@ int wmain(int argc, wchar_t **argv) {
 int main(int argc, char **argv) {
 #endif
   try {
-    if (argc < 2 || argc > 3 || (argc == 3 && fs::path(argv[2]) != "--narrow")) {
-      std::fputs("Usage: make_fixtures OUTPUT_DIR [--narrow]\n", stderr);
+    const bool full = argc == 3 && fs::path(argv[2]) == "--all";
+    if (argc < 2 || argc > 3 || (argc == 3 && !full && fs::path(argv[2]) != "--narrow")) {
+      std::fputs("Usage: make_fixtures OUTPUT_DIR [--narrow|--all]\n", stderr);
       return 2;
     }
     const fs::path dir(argv[1]);
     fs::create_directories(dir);
-    for (const char *name : {"hdz.cs16", "ntsc.cs16", "pal.cs16", "hdz540.cs16"}) {
+    for (const char *name : {"hdz.cs16", "ntsc.cs16", "pal.cs16", "hdz540.cs16", "hdz1080.cs16"}) {
       if (argc == 2 && std::string_view(name) == "hdz540.cs16") continue;
+      if (!full && std::string_view(name) == "hdz1080.cs16") continue;
       if (fs::exists(dir / name)) {
         std::fprintf(stderr, "%s already exists. Choose a new output directory.\n", name);
         return 1;
@@ -111,6 +113,7 @@ int main(int argc, char **argv) {
     save_analog(dir / "ntsc.cs16", kNtscTv);
     save_analog(dir / "pal.cs16", kPalTv);
     if (argc == 3) save_hdz(dir / "hdz540.cs16", hdz::k540p60, 0);
+    if (full) save_hdz(dir / "hdz1080.cs16", hdz::k1080p30, -35000);
     return 0;
   } catch (const std::exception &e) {
     std::fprintf(stderr, "Could not generate fixtures: %s\n", e.what());

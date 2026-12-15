@@ -21,7 +21,7 @@ The RK window uses the separate [mt7921e-sdr receiver](https://github.com/m8n6/m
 | --- | --- | --- |
 | MT7921AU | One receive chain at 40 MS/s, live tuning, gain controls | Tested on USB `0E8D:7961` with libusbK |
 | Analog | Channel scan, manual tuning, sync and color indicators | Live PAL color video and generated PAL / NTSC tests |
-| HDZero | Manual tuning and automatic wide / narrow band detection | Synthetic 720p60 and 540p60 playback. Live video remains unverified |
+| HDZero | Auto scan and manual tuning, wide / narrow detection and IQ polarity check | Live 720p60 video from a Freestyle with Micro V3 on R5. Synthetic 720p60, 540p60 and 1080p30 scans passed |
 | Local files | Replay interleaved CS16 IQ, generate test patterns | Works without a radio |
 | XR1710G | Reserved backend entry point | Planned. No network client or hardware support yet |
 
@@ -56,7 +56,10 @@ Use Git to obtain the pinned dependencies. GitHub's source ZIP omits submodule c
 1. **Try it offline.** Choose **离线试播** for generated PAL, NTSC or HDZero patterns. Opening the app does not start capture.
 2. **Check the USB interface.** The tested adapter used USB 3 SuperSpeed and libusbK 3.1.0.0 on its only interface. Interface numbers vary. Rebinding a Wi-Fi interface takes it out of normal network service. Capture loads a temporary program into device RAM. Do not change the driver of an unrelated adapter.
 3. **Find analog video.** Choose **模拟图传**, then **自动搜台** or press **S**. The scan estimates power after removing DC, ranks candidate frequencies, checks horizontal and field sync, then confirms the selected center before playback. Color lock improves the score. Monochrome video is accepted. A strong carrier alone cannot pass.
-4. **Tune manually.** Choose **手动接收** for analog or **开始 USB 接收** for HDZero. Space starts or stops reception. Esc stops an active scan or stream. The analog default is A1, 5865 MHz, chain 0 and gain 5/7. Try 4/4 if the input clips, or 5/14 for a weak signal. Select another chain while stopped.
+4. **Find HDZero video.** Select **HDZero** and click **自动搜台** or press **S**. The receiver starts at the selected center, then checks [R1–R8, E1, F1, F2, F4 and L1–L8](https://docs.hd-zero.com/vtx-general) without repeating a center. It looks for the OFDM cyclic prefix and requires decoder lock and at least two video frames before switching to live playback. The first verified channel wins. A failed scan releases the adapter.
+5. **Tune manually.** Choose a channel and click **手动接收** in either mode. Space starts or stops reception. Esc stops an active scan or stream. The analog default is A1, 5865 MHz, chain 0 and gain 5/7. Try 4/4 if the input clips, or 5/14 for a weak signal. Select another chain while stopped.
+
+**HDZero on the bench.** On one MT7921AU with a nearby Freestyle and Micro V3, the Windows scanner started at R5 (5806 MHz) and verified 720p60. Chain 0 at 4/4 delivered 3,039 decoded frames during 51.0 seconds of USB streaming, including acquisition. The steady decode rate was about 60 fps. The receiver reported no frame drops, stream gaps, queue overruns or USB transport errors. These counters do not measure display latency. At 5/14 the input clipped heavily. The Windows HDZero window starts at 4/4. An isolated narrow peak measured at two tuner settings is shown as an unconfirmed hint only. Launching `SkyTune-FPV.exe --hdz R5` preselects the channel without opening the radio.
 
 **Bench result.** A short PAL test starting at 5740 MHz surveyed 66 centers and selected 5866 MHz. The observation showed 97.75% horizontal sync and about 49.5 displayed field updates per second, with no reported source or queue gaps. Manual reception at 5865 MHz also locked color. Adjacent centers can receive the same wideband signal. The selected center does not uniquely identify the transmitter's channel. These observations are from the Windows prototype before the source-interface refactor.
 
@@ -67,7 +70,7 @@ ctest --test-dir build/win --output-on-failure
 .\tests\offline.ps1
 ```
 
-The offline suite generates local test data, verifies both video paths and exercises the mock receiver with a discontinuity, automatic tuning, cancellation and noise. It needs roughly 400 MB of temporary disk space per run. A manual one-second IQ recording is 160 MB at 40 MS/s, little-endian signed 16-bit I then Q. Captures, video, logs and generated test data stay out of Git.
+The offline suite generates local test data, verifies both video paths and exercises the mock receiver with a discontinuity, automatic tuning, cancellation and noise. It needs roughly 450 MB of temporary disk space per run. A manual one-second IQ recording is 160 MB at 40 MS/s, little-endian signed 16-bit I then Q. Captures, video, logs and generated test data stay out of Git.
 
 The [XR1710G integration notes](backends/xr1710g/README.md) cover the transport boundary, stream ordering, rate conversion and loss accounting. The factory explicitly rejects the unfinished backend.
 

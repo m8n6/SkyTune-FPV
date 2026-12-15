@@ -16,6 +16,7 @@
 #include <fstream>
 #include <mutex>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 
 namespace rx {
@@ -23,6 +24,50 @@ using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 constexpr unsigned FS = sky::sample_rate, BLOCK = sky::block_pairs;
 constexpr size_t CAP = 64;
+// HDZero VTX channels (docs.hd-zero.com/vtx-general). Keep the requested
+// centre first so the first dwell also waits for the stream to start.
+static std::vector<unsigned> hdz_centres(unsigned start) {
+    std::vector<unsigned> order{start};
+    for(char group:std::string_view("REFL")) for(auto &ch:kp::fpv_channels()) {
+        std::string_view name(ch.name);
+        if(name.front()!=group || ch.mhz==start) continue;
+        if(group=='E' && name!="E1") continue;
+        if(group=='F' && name!="F1" && name!="F2" && name!="F4") continue;
+        order.push_back(unsigned(ch.mhz));
+    }
+    return order;
+}
+// A tone can raise the input level dramatically without carrying OFDM.
+// Report it only as an unverified hint, never as a successful scan.
+static double tone_mhz(std::ostream *log,unsigned mhz,const int16_t *iq) {
+    constexpr int bins=2048;
+    std::vector<kp::cf> x(BLOCK);
+    kp::cf sum{};
+    for(size_t i=0;i<x.size();++i) {
+        x[i]={iq[2*i]/8192.f,iq[2*i+1]/8192.f};
+        sum+=x[i];
+    }
+    for(auto &v:x) v-=sum/float(x.size());
+    kp::Psd psd(bins);
+    psd.add(x.data(),x.size());
+    const auto d=psd.db();
+    const auto peak=std::max_element(d.begin(),d.end());
+    std::array<double,40> power{};
+    double total=0;
+    for(int i=0;i<bins;++i) {
+        const double e=std::pow(10.,d[i]/10.);
+        power[i*40/bins]+=e; total+=e;
+    }
+    const double offset=(peak-d.begin()-bins/2)*40./bins;
+    const double fraction=std::pow(10.,*peak/10.)/total;
+    if(log) {
+        *log<<"hdz_psd mhz="<<mhz<<" peak_khz="<<std::lround(offset*1000.)
+            <<" peak_pct="<<100.*fraction<<" relative_db_1mhz=";
+        for(auto e:power) *log<<std::lround(10*std::log10(e/total))<<',';
+        *log<<'\n';
+    }
+    return fraction>.02 && std::abs(offset)<17 ? mhz+offset : 0.;
+}
 // Keep the selected frequency first. A 20 MHz error puts the signal right
 // on the Nyquist boundary of this adapter. Probe both sides explicitly.
 static std::vector<unsigned> scan_centres(unsigned start) {
@@ -124,16 +169,17 @@ struct Receiver::Impl {
         std::lock_guard l(sm); st.phase=std::move(p); st.detail=std::move(detail); st.error=err;
     }
     void record_status(const std::wstring &s) {std::lock_guard l(sm); st.capture=s;}
-    void picture(const uint8_t *p, int width, int height, const char *mode) {
+    void picture(const uint8_t *p, int width, int height, const char *mode, bool wide=false) {
         if (spare.use_count()!=1) spare=std::make_shared<Picture>();
         auto &out=*spare;
-        out.w=width; out.h=height; out.bgra.resize(size_t(width)*height);
+        out.w=width; out.h=height; out.widescreen=wide; out.bgra.resize(size_t(width)*height);
         for(size_t i=0;i<out.bgra.size();++i) {
             uint32_t x; memcpy(&x,p+4*i,4);
             out.bgra[i]=0xff000000 | (x & 0xff00) | ((x & 0xff)<<16) | ((x>>16)&255);
         }
         ++nframes; format=widen(mode); lastPicture=Clock::now();
         std::lock_guard l(sm);
+        if(nframes==1 && hd) st.droppedBeforePicture=dropped+hd->status().dropped;
         std::shared_ptr<const Picture> old=std::move(st.picture);
         st.picture=std::move(spare);
         spare=std::const_pointer_cast<Picture>(std::move(old));
@@ -171,7 +217,10 @@ struct Receiver::Impl {
             auto next=probe.push(band,p,nullptr,n);
             if(next!=band) init_hdz(next);
         } else probe.locked();
-        hd->push(p,n,[this](const uint8_t *rgb,const hdz::Mode &m){ picture(rgb,m.w,m.h,m.name); });
+        hd->push(p,n,[this](const uint8_t *rgb,const hdz::Mode &m){
+            const auto aspect=hdz::picture_aspect(m,hd->osd());
+            picture(rgb,m.w,m.h,m.name,aspect && std::string_view(aspect)=="16:9");
+        });
         prefix.clear();
     }
     void report(bool force=false) {
@@ -317,7 +366,103 @@ struct Receiver::Impl {
         if(pairs) drain(true);
         return !quit;
     }
+    bool search_hdz(sky::IqSource &radio) {
+        const auto all=hdz_centres(cfg.mhz);
+        std::vector<double> tones;
+        std::vector<int16_t> iq;
+        {
+            std::lock_guard l(sm);
+            st.scanning=true; st.scanTotal=unsigned(all.size()); st.phase=L"搜索 HDZero";
+            st.detail=L"检测宽带和窄带信号，解出至少两帧后开始播放";
+        }
+        for(unsigned f:all) {
+            if(quit) return false;
+            if(f!=cfg.mhz) radio.tune(f*1000000ULL);
+            {std::lock_guard l(sm); ++st.scanIndex; st.tunedMHz=f;}
+            // Allow a partial frame and mode acquisition before the two
+            // confirmation frames, even with a 30 fps camera (~197 ms).
+            if(!scan_read(iq,120*BLOCK,settle+2*BLOCK)) return false;
+            const auto p=survey_analog(iq.data(),iq.size()/2);
+            const double tone=tone_mhz(cfg.bench && log?&log:nullptr,f,iq.data()+iq.size()/2);
+            if(tone) {
+                // Cross-check the absolute peak at two distinct LO settings.
+                // A fixed baseband spur moves when the tuner moves.
+                const auto ch=kp::nearest_channel(tone,.25);
+                if(ch && std::find(all.begin(),all.end(),unsigned(ch->mhz))!=all.end() &&
+                   std::any_of(tones.begin(),tones.end(),[=](double prev){return std::abs(prev-tone)<.08;})) {
+                    std::lock_guard l(sm);
+                    st.toneMHz=unsigned(ch->mhz);
+                    if(log) log<<"tone_only_candidate mhz="<<ch->mhz<<" measured="<<tone<<std::endl;
+                }
+                tones.push_back(tone);
+            }
+            {std::lock_guard l(sm); st.ac=p.acDbfs; st.dc=p.dcDbfs; st.clipped=p.clipped;}
+            // Remove DC for prefix detection. A cyclic prefix also shows on
+            // neighbouring channels and survives IQ inversion. It is only a
+            // hint for the decoder, never sufficient to select a frequency.
+            constexpr size_t count=hdz::BandProbe::kPairs;
+            // Sample at the beginning, middle and end. A brief burst of
+            // unrelated RF should not decide the OFDM mode.
+            std::array<double,3> w{},n{},power{};
+            for(size_t k=0;k<3;++k) {
+                const auto base=iq.data()+k*(iq.size()/2-count);
+                std::complex<double> sum{};
+                auto at=[&](size_t i){return std::complex<float>(base[2*i],base[2*i+1]);};
+                for(size_t i=0;i<count;++i) {
+                    const auto x=at(i);
+                    sum+=x; power[k]+=std::norm(x);
+                }
+                const std::complex<float> mean(sum/double(count));
+                power[k]=10*std::log10(std::max(1e-12,(power[k]/count-std::norm(mean))/(8192.*8192.)));
+                auto sample=[&](size_t i){return at(i)-mean;};
+                w[k]=hdz::prefix_score(count,hdz::Band::Wide,sample);
+                n[k]=hdz::prefix_score(count,hdz::Band::Narrow,sample);
+            }
+            std::sort(w.begin(),w.end()); std::sort(n.begin(),n.end());
+            const double wide=w[1], narrow=n[1];
+            if(log) log<<"hdz_survey mhz="<<f<<" wide="<<wide<<" narrow="<<narrow
+                       <<" ac="<<p.acDbfs<<" dc="<<p.dcDbfs<<" clipped="<<p.clipped
+                       <<" windows="<<power[0]<<","<<power[1]<<","<<power[2]
+                       <<" peak_cp="<<std::max(w[2],n[2])<<" contrast="<<p.snr<<std::endl;
+            const auto shown=hdz::band_of(wide,narrow);
+            auto first=shown.value_or(narrow>wide?hdz::Band::Narrow:hdz::Band::Wide);
+            bool inverted=false;
+            const bool checkBoth=tone || std::max(wide,narrow)>=.1 || p.snr>=3;
+            for(auto b:{first,hdz::other(first)}) {
+                if(b!=first && (shown || !checkBoth)) break;
+                for(bool mirror:{cfg.mirror,!cfg.mirror}) {
+                    if(quit) return false;
+                    if(mirror!=cfg.mirror && !checkBoth) break;
+                    if(inverted!=mirror) {
+                        for(size_t i=1;i<iq.size();i+=2) iq[i]=int16_t(std::min(32767,-int(iq[i])));
+                        inverted=mirror;
+                    }
+                    auto trial=std::make_unique<hdz::Decoder>(hdz::DecoderOptions{0.,8,1,b});
+                    unsigned frames=0;
+                    for(size_t i=0;i<iq.size()/2 && !quit;i+=BLOCK)
+                        trial->push(iq.data()+2*i,BLOCK,[&](const uint8_t *,const hdz::Mode &){++frames;});
+                    const auto result=trial->status();
+                    if(log) log<<"hdz_probe mhz="<<f<<" band="<<hdz::band_name(b)<<" mirror="<<mirror
+                        <<" lock="<<result.locked<<" frames="<<frames<<" held="<<result.held
+                        <<" evm="<<result.evm_db<<" hz="<<result.carrier_hz<<std::endl;
+                    if(!result.locked || frames<2 || result.held || std::abs(result.carrier_hz)>1e6) continue;
+                    // Discard test frames and acquire again on fresh live IQ.
+                    cfg.mhz=f; cfg.offsetKHz=0; cfg.mirror=mirror;
+                    init_hdz(b);
+                    if(!scan_read(iq,0,2*BLOCK)) return false;
+                    if(log) log<<"selected mhz="<<f<<" mode="<<result.mode->name<<" mirror="<<mirror
+                               <<" chain="<<cfg.chain<<" gain="<<cfg.gain<<std::endl;
+                    std::lock_guard l(sm);
+                    st.found=true; st.selectedMirror=mirror; st.scanning=false; st.toneMHz=0;
+                    st.phase=L"已找到 HDZero"; st.detail=std::to_wstring(f)+L" MHz";
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
     bool search(sky::IqSource &radio) {
+        if(cfg.hdz) return search_hdz(radio);
         const auto all=scan_centres(cfg.mhz);
         unsigned tuned=cfg.mhz;
         std::vector<int16_t> iq;
@@ -419,8 +564,8 @@ struct Receiver::Impl {
         phase(L"打开接收设备");
         auto radio=provided?std::move(provided):sky::make_source(cfg.device);
         const auto info=radio->open({cfg.mhz*1000000ULL,FS,cfg.chain,cfg.gain,cfg.suppress,cfg.mock,cfg.bench});
-        if(cfg.scan && (cfg.hdz || !info.live_tuning))
-            throw std::runtime_error("Analog scan requires live tuning");
+        if(cfg.scan && !info.live_tuning)
+            throw std::runtime_error("Scan requires live tuning");
         settle=info.settling_pairs;
         if(log) log<<"backend="<<info.name<<" rate="<<FS<<std::endl;
         ring.reset(new Block[CAP]); head=fill=0; expected=0; firstCount=0; discontinuity=discard=false; finished=false;
@@ -484,7 +629,12 @@ struct Receiver::Impl {
         if(missed) {
             std::lock_guard l(sm);
             st.noSignal=true; st.phase=L"未找到稳定图传";
-            st.detail=L"最高行同步 "+std::to_wstring(int(std::lround(st.bestLine)))+L"%  ·  网卡已释放";
+            st.detail=cfg.hdz?L"未能连续解出 HDZero 视频帧  ·  网卡已释放":
+                L"最高行同步 "+std::to_wstring(int(std::lround(st.bestLine)))+L"%  ·  网卡已释放";
+            if(cfg.hdz && st.toneMHz) {
+                if(const auto ch=kp::nearest_channel(st.toneMHz,.1))
+                    st.detail=widen(ch->name)+L" / "+std::to_wstring(st.toneMHz)+L" MHz 附近有窄带峰值  ·  视频未确认  ·  网卡已释放";
+            }
         }
         else phase(L"已停止",L"设备已释放");
     }

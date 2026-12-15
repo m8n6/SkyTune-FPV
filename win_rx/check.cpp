@@ -114,7 +114,10 @@ int wmain(int argc, wchar_t** argv) try {
     if(!c.mock && !demo && (s.samples!=fs::file_size(c.input)/4 || s.consumed!=s.samples)) return 6;
     if(mode==L"zero") return s.frames||s.locked;
     if(!s.picture || !save_bitmap(argv[3],*s.picture)) return 5;
-    if(s.frames<8 || !s.locked || s.overflow || (!c.mock && s.dropped)) return 6;
+    // HDZero initially expects 720p60. The 1080p30 fixture loses its first
+    // partial frame during mode acquisition. Never excuse a later drop.
+    const bool initial1080=s.format==L"1080p30" && s.droppedBeforePicture==1 && s.dropped==1;
+    if(s.frames<8 || !s.locked || s.overflow || (!c.mock && (s.gaps || (s.dropped && !initial1080)))) return 6;
     if(c.mock) {
         if(s.gaps!=uint64_t(inject)) return 7;
         const auto pid=L"-"+std::to_wstring(GetCurrentProcessId())+L"-";
