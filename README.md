@@ -8,6 +8,7 @@ SkyTune FPV receives video on two platforms. **Windows x64** uses an MT7921AU US
 | --- | --- | --- |
 | Windows x64 | MT7921AU USB 3 | [Build the Windows app](#build-on-windows) |
 | Linux arm64 on RK3576 | M.2 PCIe `14c3:7961`, sticker reads MT7921A-K | [Build and test the RK window](rk_rx/README.md) |
+| Linux x86-64 CLI | XR1710G SDR1 via UDP and local shared memory | [Build and replay](xr_rx/README.md) · synthetic validation only |
 
 ## SkyTune RK on PCIe
 
@@ -23,7 +24,7 @@ The RK window uses the separate [mt7921e-sdr receiver](https://github.com/m8n6/m
 | Analog | Channel scan, manual tuning, sync and color indicators | Live PAL color video and generated PAL / NTSC tests |
 | HDZero | Auto scan and manual tuning, wide / narrow detection and IQ polarity check | Live 720p60 video from a Freestyle with Micro V3 on R5. Synthetic 720p60, 540p60 and 1080p30 scans passed |
 | Local files | Replay interleaved CS16 IQ, generate test patterns | Works without a radio |
-| XR1710G | Reserved backend entry point | Planned. No network client or hardware support yet |
+| XR1710G | Separate Linux receiver | [Offline validation](xr_rx/README.md). The Windows GUI does not offer this input. |
 
 ## Where the code comes from
 
@@ -72,7 +73,7 @@ ctest --test-dir build/win --output-on-failure
 
 The offline suite generates local test data, verifies both video paths and exercises the mock receiver with a discontinuity, automatic tuning, cancellation and noise. It needs roughly 450 MB of temporary disk space per run. A manual one-second IQ recording is 160 MB at 40 MS/s, little-endian signed 16-bit I then Q. Captures, video, logs and generated test data stay out of Git.
 
-The [XR1710G integration notes](backends/xr1710g/README.md) cover the transport boundary, stream ordering, rate conversion and loss accounting. The factory explicitly rejects the unfinished backend.
+The [XR1710G adapter](backends/xr1710g/README.md) reads a fixed 40 MS/s stream on Linux. Its CLI and synthetic tests build independently of the Windows and RK applications.
 
 ## License
 

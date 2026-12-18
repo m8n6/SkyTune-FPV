@@ -3,9 +3,9 @@
 #include <stdexcept>
 
 namespace sky {
-// Reserved extension point. Never substitute the USB radio or start a
-// network session when the requested backend has not been implemented.
+// Windows build (2026-12-18). The Linux CLI links shm.cpp instead.
+// Never substitute the USB radio for a different requested input.
 std::unique_ptr<IqSource> make_xr1710g() {
-    throw std::logic_error("XR1710G is planned and has no transport implementation yet");
+    throw std::logic_error("XR1710G requires the separate Linux shared memory receiver");
 }
 } // namespace sky

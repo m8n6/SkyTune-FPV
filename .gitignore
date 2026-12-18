@@ -15,6 +15,10 @@
 !/.gitattributes
 !/.gitmodules
 !/LICENSE
+!/xr_rx/host/stream/LICENSE
+!/xr_rx/host/stream/Makefile
+/xr_rx/host/stream/build/
+/xr_rx/build/
 
 # Generated, downloaded and private data always stay local.
 /build/

@@ -1,23 +1,15 @@
-# XR1710G · planned / 计划支持
+# XR1710G shared memory input
 
-[English](#integration) · [中文](#接入约定)
+[Build and replay / 构建与回放](../../xr_rx/README.md) · [IqSource](../iq_source.h) · [License](../../NOTICE.md)
 
-## Integration
+The Linux CLI links [shm.cpp](shm.cpp). The Windows target links [source.cpp](source.cpp) and explicitly rejects this input. Neither target substitutes a USB adapter. Keep exactly one publisher per UDP endpoint and choose a unique POSIX shared memory name. The Linux reader opens it read-only.
 
-The factory reserves `sky::Device::XR1710G`. Selecting it raises an explicit unsupported-device error. The GUI exposes only working inputs. This directory contains no device firmware, host addresses, board settings or network client.
+## 接口
 
-Implement [IqSource](../iq_source.h) in [source.cpp](source.cpp). Keep transport details here. [MT7921](../mt7921/source.cpp) is a reference for lifecycle and error handling.
+- `make_xr1710g("/my-stream")` 读取指定的 v1 共享环，无参时使用 `/w1700k-stream`。先启动发布者，再调用 `open` 和 `run`。回调串行执行，样本只在回调期间有效。
+- `open({5'806'000'000ULL, sky::sample_rate, 0})` 声明固定 5806 MHz、40 MS/s、单链。中心频率、链数由输入端保证。共享头中的采样率为 0 表示未知，其他非 40 MS/s 值会被拒绝。增益和抑制由输入端管理，`tune` 不可用。
+- 从当前流仍保留的最早一片读起。每片 2048 对 I、Q，CS16，标称满幅 8192。首个有效块的 `first` 为 0。EVENT 不耗样本时间，采样开始后每个 LOST 占 2048 对。已校正的 FLAT 样本原样传递。
+- 换轮、丢片、读取落后或复制前后标签变化会通知 `gap`。连续中断只通知一次，未知长度的缺口不推算采样时长。解码器须清空原同步状态。
+- `cancel()` 可重复调用，等 `run` 返回再 `close()`。发布者心跳停更达到一秒会报错，需要重新打开。发布者存活但输入停止时，读取线程会等到恢复或取消。
 
-1. In `open`, validate the sample rate and center frequency, prepare buffers and report real tuning capabilities. Keep board-specific parameters separate from the MT7921 gain presets. Reject unsupported settings explicitly.
-2. In `run`, install the sink and prepare the receiver before asking a producer for its first packet. Account for any startup filtering separately. Convert the native stream to **40 MS/s, interleaved signed 16-bit I/Q**, 8192 counts per unit. Resample before delivery if needed or reject the rate.
-3. Feed variable-size blocks in order. The first sample pair is index zero. The receiver copies each borrowed block before the callback returns. Signal lost continuity using a sample-index jump or `gap()`. Keep packet, filtered-packet and transport error counts distinct from DSP queue overflow.
-4. Support `tune` during streaming only when the hardware allows it. Return the necessary settling interval in sample pairs. For fixed-frequency operation set `live_tuning=false`. Make `cancel` interrupt a blocked read and tolerate repeated requests. Join the producer before `close`.
-5. Replace the unsupported-device assertion in [source_test.cpp](../../tests/source_test.cpp) when the backend is implemented. Test startup, gaps, tuning and shutdown using generated data before testing a real board.
-
-## 接入约定
-
-工厂已为 `sky::Device::XR1710G` 留出入口。当前请求该设备会明确报错，不会连接网络或改用 USB 网卡。界面只显示已有实现的输入。
-
-实现 [IqSource](../iq_source.h) 时，设备参数、网络协议和重采样留在本目录。先准备接收缓冲和回调，再通知设备送流。统一输出每秒 4000 万对交错有符号 16 位 I/Q，单位幅度对应 8192。无法满足格式时应明确报错。以复采样对为单位递增序号，断流通过序号跳变或 `gap()` 通知。单独统计启动丢弃、传输错误和解码队列溢出。
-
-支持运行中调谐时报告稳定所需的采样对数。仅支持定频时关闭 `live_tuning`。停止操作须可重复并能唤醒阻塞读。等待接收线程退出后再释放设备。硬件接入前，先用合成分包数据验证启动顺序、丢包、调谐和停止流程。
+`StreamStats` 中的 bytes、packets、filtered_packets 分别取发布者自启动以来的 bytes、datagrams、before_start。errors 汇总 bad、pieces、late、duplicates、socket_drops、lost 和本读端的错槽与覆盖计数。一次缺口可能影响多个计数。发布者约每 100 ms 更新一次统计，最终核对要等送样停止后计数稳定。

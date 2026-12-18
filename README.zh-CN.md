@@ -8,6 +8,7 @@ SkyTune FPV 提供两套中文桌面接收程序。**Windows x64 版**通过 MT7
 | --- | --- | --- |
 | Windows x64 | MT7921AU USB 3 | [编译 Windows 版](#在-windows-上编译) |
 | RK3576，Linux arm64 | M.2 PCIe `14c3:7961`，贴纸写着 MT7921A-K | [编译和测试 RK 窗口](rk_rx/README.zh-CN.md) |
+| Linux x86-64 命令行 | XR1710G SDR1，UDP 输入与本机共享内存 | [编译及回放](xr_rx/README.md) · 仅合成验证 |
 
 ## SkyTune RK 的 PCIe 实测
 
@@ -23,7 +24,7 @@ RK 窗口对接独立的 [mt7921e-sdr 采集端](https://github.com/m8n6/mt7921e
 | 模拟图传 | 自动搜台、PAL / NTSC 识别、行同步和色锁显示 | 实机收到 PAL 彩色画面，PAL 和 NTSC 通过合成测试 |
 | HDZero | 自动搜台、手动选台、宽窄带识别和 IQ 镜像检查 | 实收 Freestyle 搭配 Micro V3 的 R5 频道 720p60 画面。720p60、540p60 和 1080p30 合成搜台通过 |
 | 本地文件 | 回放交错 CS16 IQ、生成测试图 | 无需网卡 |
-| XR1710G | 已预留接收后端入口 | 计划支持，尚未实现网络接收和硬件接入 |
+| XR1710G | 独立的 Linux 接收程序 | [离线测试说明](xr_rx/README.md)。Windows 界面未接入 |
 
 ## 项目来自哪里
 
@@ -72,7 +73,7 @@ ctest --test-dir build/win --output-on-failure
 
 离线脚本在本机生成样本，检查视频解码、模拟设备断流恢复、自动选台、取消及纯噪声场景。每次运行约需 450 MB 磁盘空间。手动录制一秒 IQ 约占 160 MB，格式为 40 MS/s、小端有符号 16 位 I、Q 交错。IQ、视频、日志和测试生成物均排除在 Git 之外。
 
-[XR1710G 接入说明](backends/xr1710g/README.md)列出了数据格式、启动顺序、速率转换和丢样统计的约定。目前选择该后端会明确返回未支持。
+[XR1710G 接收后端](backends/xr1710g/README.md)在 Linux 读取定频 40 MS/s 数据流，命令行和合成测试可独立编译。
 
 ## 许可
 
